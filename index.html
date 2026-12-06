@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#10161e">
+<title>سباق الطريق السريع</title>
+<style>
+:root{--bg:#1b2430;--ink:#f2f5f7;--acc:#ffb703;box-sizing:border-box}
+@media (prefers-color-scheme: dark){:root{--bg:#10161e}}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
+#wrap{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+#hud{width:100%;max-width:420px;display:flex;justify-content:space-between;padding:10px 16px;font-size:18px;box-sizing:border-box}
+#hud b{font-size:26px;color:var(--acc);font-variant-numeric:tabular-nums}
+canvas{flex:1;min-height:0;width:100%;max-width:420px;display:block}
+#msg{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(10,14,20,.8);text-align:center;padding:24px}
+#msg h1{margin:0;font-size:30px}
+#msg p{margin:0;opacity:.85;max-width:300px;line-height:1.6}
+button{font:inherit;font-size:20px;padding:12px 36px;border:0;border-radius:12px;background:var(--acc);color:#1b2430;font-weight:700}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="hud"><div>السرعة <b id="spd">250</b> كم/س</div><div>تجاوزت <b id="cnt">0</b></div></div>
+  <canvas id="c"></canvas>
+</div>
+<div id="msg"><h1 id="t">سباق الطريق السريع</h1><p id="d">المس يمين الشاشة أو يسارها للتحرك بين المسارات، أو استخدم الأسهم. تزداد سرعتك تدريجياً، تجاوز أكبر عدد من السيارات.</p><button id="go">ابدأ</button></div>
+<script>
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+const W=360,H=640;
+function fit(){const r=cv.getBoundingClientRect(),d=window.devicePixelRatio||1;cv.width=r.width*d;cv.height=r.height*d;ctx.setTransform(cv.width/W,0,0,cv.height/H,0,0)}
+addEventListener('resize',fit);
+const RW=270,RX=(W-RW)/2,LW=RW/3,CW=40,CH=72;
+const laneX=i=>RX+LW*i+LW/2;
+let lane,x,speed,cars,passed,dash,run,spawnT,over,shake;
+const cols=['#e63946','#2a9d8f','#8d99ae','#f4a261','#9b5de5','#4cc9f0'];
+function reset(){lane=1;x=laneX(1);speed=250;cars=[];passed=0;dash=0;spawnT=0;over=false;shake=0;upd()}
+function upd(){document.getElementById('spd').textContent=Math.round(speed);document.getElementById('cnt').textContent=passed}
+function move(d){if(!run)return;lane=Math.max(0,Math.min(2,lane+d))}
+addEventListener('keydown',e=>{if(e.key==='ArrowLeft')move(-1);if(e.key==='ArrowRight')move(1)});
+cv.addEventListener('pointerdown',e=>{const r=cv.getBoundingClientRect();move(e.clientX<r.left+r.width/2?-1:1)});
+function shade(hex,a){const n=parseInt(hex.slice(1),16),r=n>>16,g=(n>>8)&255,b=n&255;const f=v=>Math.max(0,Math.min(255,Math.round(a>0?v+(255-v)*a:v*(1+a))));return 'rgb('+f(r)+','+f(g)+','+f(b)+')'}
+function car(cx,cy,col,player,rot,van){
+  ctx.save();ctx.translate(cx,cy);ctx.rotate(rot||0);
+  const w=CW/2,h=CH/2;
+  ctx.fillStyle='rgba(0,0,0,.4)';ctx.beginPath();ctx.roundRect(-w+3,-h+7,CW,CH,11);ctx.fill();
+  ctx.fillStyle='#0d0d0d';
+  for(const sy of[-h+9,h-27]){ctx.beginPath();ctx.roundRect(-w-3,sy,7,18,2);ctx.fill();ctx.beginPath();ctx.roundRect(w-4,sy,7,18,2);ctx.fill()}
+  const g=ctx.createLinearGradient(-w,0,w,0);g.addColorStop(0,shade(col,.3));g.addColorStop(.5,col);g.addColorStop(1,shade(col,-.4));
+  ctx.fillStyle=g;ctx.beginPath();ctx.roundRect(-w,-h,CW,CH,[13,13,8,8]);ctx.fill();
+  ctx.fillStyle='rgba(255,255,255,.22)';ctx.beginPath();ctx.roundRect(-w+5,-h+3,CW-10,14,8);ctx.fill();
+  if(player){ctx.fillStyle='rgba(255,255,255,.9)';ctx.fillRect(-5,-h+2,3,CH-4);ctx.fillRect(2,-h+2,3,CH-4)}
+  const gl=ctx.createLinearGradient(0,-h+18,0,h-14);gl.addColorStop(0,'#9fd3f0');gl.addColorStop(1,'#0e1a26');
+  ctx.fillStyle=gl;ctx.beginPath();ctx.moveTo(-w+5,-8);ctx.lineTo(-w+8,-h+20);ctx.lineTo(w-8,-h+20);ctx.lineTo(w-5,-8);ctx.closePath();ctx.fill();
+  if(van){ctx.fillStyle=shade(col,.55);ctx.beginPath();ctx.roundRect(-w+3,-8,CW-6,CH/2+14,4);ctx.fill();ctx.fillStyle='rgba(0,0,0,.18)';ctx.fillRect(-w+3,h-24,CW-6,2)}
+  else{ctx.fillStyle=shade(col,-.2);ctx.beginPath();ctx.roundRect(-w+7,-8,CW-14,22,4);ctx.fill();ctx.fillStyle='rgba(255,255,255,.18)';ctx.fillRect(-w+9,-6,CW-18,3);
+  ctx.fillStyle='#0e1a26';ctx.beginPath();ctx.moveTo(-w+8,14);ctx.lineTo(w-8,14);ctx.lineTo(w-10,h-12);ctx.lineTo(-w+10,h-12);ctx.closePath();ctx.fill()}
+  ctx.fillStyle=shade(col,-.3);ctx.fillRect(-w-3,-12,4,6);ctx.fillRect(w-1,-12,4,6);
+  ctx.save();ctx.shadowColor=player?'#fff2a8':'#ffe9a0';ctx.shadowBlur=10;ctx.fillStyle='#fff7cf';
+  ctx.beginPath();ctx.roundRect(-w+3,-h+1,9,5,2);ctx.fill();ctx.beginPath();ctx.roundRect(w-12,-h+1,9,5,2);ctx.fill();ctx.restore();
+  ctx.save();ctx.shadowColor='#ff1e2d';ctx.shadowBlur=12;ctx.fillStyle='#ff2a38';
+  ctx.fillRect(-w+3,h-6,10,4);ctx.fillRect(w-13,h-6,10,4);ctx.restore();
+  if(player){ctx.fillStyle='#111';ctx.fillRect(-w-1,h-9,CW+2,3);ctx.fillRect(-w+4,h-12,3,4);ctx.fillRect(w-7,h-12,3,4)}
+  ctx.restore();
+}
+const PY=H-90;
+let last=0;
+function frame(t){
+  const dt=Math.min(.05,(t-last)/1000||0);last=t;
+  if(run){
+    speed+=dt*7;if(speed>500)speed=500;
+    const tx=laneX(lane);x+=(tx-x)*Math.min(1,dt*12);
+    const k=1.8*Math.pow(250/speed,.25);const v=speed*k;dash=(dash+v*dt)%120;
+    spawnT-=dt;
+    if(spawnT<=0){
+      const l=Math.floor(Math.random()*3);
+      const blocked=[0,1,2].filter(i=>cars.some(c=>c.lane===i&&c.y<420)).length;if(!cars.some(c=>c.lane===l&&c.y<170)&&blocked<2){cars.push({lane:l,y:-CH,s:40+Math.random()*40,van:Math.random()<.25,col:cols[Math.floor(Math.random()*cols.length)],p:false})}
+      spawnT=(150+Math.random()*120)/Math.max(60,(speed-60)*k);
+    }
+    for(const c of cars){
+      c.y+=(speed-c.s)*k*dt;
+      if(!c.p&&c.y>PY+CH/2+10){c.p=true;passed++;upd()}
+      if(Math.abs(laneX(c.lane)-x)<CW-4&&Math.abs(c.y-PY)<CH-6){crash()}
+    }
+    cars=cars.filter(c=>c.y<H+100);
+    if(Math.floor(speed)!==+document.getElementById('spd').textContent)upd();
+  }
+  draw();requestAnimationFrame(frame);
+}
+function crash(){run=false;over=true;shake=.4;
+  document.getElementById('t').textContent='اصطدمت!';
+  document.getElementById('d').textContent='تجاوزت '+passed+' سيارة بسرعة '+Math.round(speed)+' كم/س';
+  document.getElementById('go').textContent='العب مرة أخرى';
+  setTimeout(()=>document.getElementById('msg').style.display='flex',500)}
+function draw(){
+  ctx.save();
+  if(shake>0){shake-=.016;ctx.translate((Math.random()-.5)*8,(Math.random()-.5)*8)}
+  ctx.fillStyle='#2f5d3a';ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='#3c3f46';ctx.fillRect(RX,0,RW,H);
+  ctx.fillStyle='#eaeaea';ctx.fillRect(RX-4,0,4,H);ctx.fillRect(RX+RW,0,4,H);
+  ctx.fillStyle='#d9d9d9';
+  for(let i=1;i<3;i++)for(let y=-120+dash;y<H;y+=120)ctx.fillRect(RX+LW*i-2,y,4,70);
+  if(run&&speed>200){ctx.strokeStyle='rgba(255,255,255,'+Math.min(.6,(speed-150)/500)+')';ctx.lineWidth=2;for(let i=0;i<14;i++){const lx=Math.random()<.5?Math.random()*RX:RX+RW+Math.random()*RX,ly=Math.random()*H;ctx.beginPath();ctx.moveTo(lx,ly);ctx.lineTo(lx,ly+speed/4);ctx.stroke()}}
+  for(const c of cars)car(laneX(c.lane),c.y,c.col,false,0,c.van);
+  if(run&&speed>300){ctx.fillStyle='rgba(90,190,255,.85)';ctx.beginPath();ctx.moveTo(x-8,PY+CH/2-2);ctx.lineTo(x+8,PY+CH/2-2);ctx.lineTo(x,PY+CH/2+8+Math.random()*speed/18);ctx.fill()}
+  car(x,PY,'#ffb703',true,(laneX(lane)-x)/LW*.3);
+  ctx.restore();
+}
+document.getElementById('go').onclick=()=>{reset();document.getElementById('msg').style.display='none';run=true};
+fit();reset();requestAnimationFrame(frame);
+
+/* أيقونات وملف التطبيق يُنشآن تلقائياً */
+(function(){try{
+const mk=n=>{const c=document.createElement('canvas');c.width=c.height=n;const g=c.getContext('2d'),u=n/512;
+g.fillStyle='#2f5d3a';g.fillRect(0,0,n,n);g.fillStyle='#3c3f46';g.fillRect(90*u,0,332*u,n);
+g.fillStyle='#d9d9d9';for(let y=-40;y<520;y+=120)g.fillRect(252*u,y*u,8*u,70*u);
+g.fillStyle='#ffb703';g.beginPath();g.roundRect(194*u,150*u,124*u,250*u,40*u);g.fill();
+g.fillStyle='#0e1a26';g.fillRect(214*u,215*u,84*u,45*u);g.fillRect(218*u,330*u,76*u,35*u);
+return c.toDataURL('image/png')};
+const m={name:'سباق الطريق السريع',short_name:'سباق',lang:'ar',dir:'rtl',start_url:location.href.split('#')[0],display:'fullscreen',background_color:'#10161e',theme_color:'#10161e',icons:[{src:mk(192),sizes:'192x192',type:'image/png'},{src:mk(512),sizes:'512x512',type:'image/png',purpose:'any maskable'}]};
+const l=document.createElement('link');l.rel='manifest';l.href=URL.createObjectURL(new Blob([JSON.stringify(m)],{type:'application/manifest+json'}));document.head.appendChild(l);
+const i=document.createElement('link');i.rel='icon';i.href=m.icons[0].src;document.head.appendChild(i);
+}catch(e){}})();
+</script>
+</body>
+</html>
